@@ -1,0 +1,236 @@
+import { useState } from "react";
+
+const getWeatherPrompt = (city) => `
+You are a weather data API. Return ONLY a valid JSON object for the city "${city}" with realistic current weather data. No explanation, no markdown, just raw JSON.
+
+Format exactly like this:
+{
+  "city": "Mumbai",
+  "country": "India",
+  "temp": 32,
+  "feelsLike": 38,
+  "humidity": 78,
+  "windSpeed": 14.5,
+  "pressure": 1008,
+  "visibility": 6,
+  "tempMin": 28,
+  "tempMax": 35,
+  "precipitation": 12.4,
+  "sunrise": "06:02",
+  "sunset": "19:15",
+  "condition": "Partly Cloudy",
+  "icon": "⛅",
+  "bg": "cloudy",
+  "uvIndex": 7,
+  "dewPoint": 26,
+  "description": "Warm and humid with partial cloud cover"
+}
+
+bg must be one of: sunny, cloudy, rainy, snowy, stormy
+icon must be an emoji matching the condition
+Use realistic weather data for ${city} based on its typical climate and current season (June).
+If city does not exist, return: {"error": "City not found"}
+`;
+
+const BG_STYLES = {
+  sunny:  "linear-gradient(160deg, #0a1a2e 0%, #0d3060 50%, #1a5a8a 100%)",
+  cloudy: "linear-gradient(160deg, #1a1a2e 0%, #2d2d44 50%, #3a3a5c 100%)",
+  rainy:  "linear-gradient(160deg, #0a1628 0%, #0c2540 50%, #1a3a5c 100%)",
+  snowy:  "linear-gradient(160deg, #1a2a3a 0%, #2a3a50 50%, #3a4a60 100%)",
+  stormy: "linear-gradient(160deg, #0a0a1a 0%, #1a1a30 50%, #0a1628 100%)",
+};
+
+const GLOWS = {
+  sunny:  "rgba(251,191,36,0.3)",
+  cloudy: "rgba(148,163,184,0.2)",
+  rainy:  "rgba(56,189,248,0.3)",
+  snowy:  "rgba(186,230,253,0.25)",
+  stormy: "rgba(139,92,246,0.25)",
+};
+
+export default function WeatherApp() {
+  const [query, setQuery]         = useState("");
+  const [weather, setWeather]     = useState(null);
+  const [loading, setLoading]     = useState(false);
+  const [error, setError]         = useState("");
+  const [isCelsius, setIsCelsius] = useState(true);
+
+  const toF  = (c) => Math.round(c * 9 / 5 + 32);
+  const fmt  = (c) => isCelsius ? Math.round(c) : toF(c);
+  const unit = isCelsius ? "°C" : "°F";
+
+  async function search() {
+    const city = query.trim();
+    if (!city) { setError("Please enter a city name."); return; }
+    setError(""); setLoading(true); setWeather(null);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 1000,
+          messages: [{ role: "user", content: getWeatherPrompt(city) }],
+        }),
+      });
+      const data = await res.json();
+      const text = data.content?.[0]?.text || "";
+      const clean = text.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(clean);
+      if (parsed.error) throw new Error(parsed.error);
+      setWeather(parsed);
+    } catch (e) {
+      setError(e.message || "Something went wrong. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const bg   = weather ? BG_STYLES[weather.bg] || BG_STYLES.cloudy : BG_STYLES.rainy;
+  const glow = weather ? GLOWS[weather.bg]      || GLOWS.rainy      : GLOWS.rainy;
+
+  return (
+    <div style={{ minHeight: "100vh", background: bg, fontFamily: "'Inter', sans-serif",
+      color: "#F0F9FF", transition: "background 1.2s ease", padding: "0 0 60px", position: "relative" }}>
+      <div style={{ position: "fixed", inset: 0, zIndex: 0, pointerEvents: "none",
+        background: `radial-gradient(ellipse 80% 50% at 50% -10%, ${glow} 0%, transparent 70%)`,
+        transition: "background 1.2s ease" }} />
+      <div style={{ position: "relative", zIndex: 1, maxWidth: 720, margin: "0 auto", padding: "0 20px" }}>
+
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "36px 0 40px" }}>
+          <div style={{ fontSize: "1.1rem", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "#38BDF8" }}>
+            Weather<span style={{ color: "#64748B", fontWeight: 400 }}>Scope</span>
+          </div>
+          <div style={{ fontSize: "0.72rem", color: "#64748B", letterSpacing: "0.08em" }}>AI POWERED ✨</div>
+        </div>
+
+        {/* Search */}
+        <div style={{ position: "relative", marginBottom: 36 }}>
+          <input value={query} onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && search()}
+            placeholder="Search city — e.g. Mumbai, Delhi, London"
+            style={{ width: "100%", boxSizing: "border-box",
+              background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)",
+              borderRadius: 16, padding: "18px 70px 18px 24px",
+              fontSize: "1.05rem", color: "#F0F9FF", outline: "none" }} />
+          <button onClick={search} disabled={loading}
+            style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)",
+              background: "#38BDF8", border: "none", borderRadius: 10,
+              width: 44, height: 44, cursor: "pointer", fontSize: "1.2rem" }}>
+            {loading ? "⟳" : "🔍"}
+          </button>
+        </div>
+
+        {/* Error */}
+        {error && <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.3)",
+          borderRadius: 12, padding: "14px 20px", color: "#F87171", fontSize: "0.9rem",
+          marginBottom: 24, textAlign: "center" }}>⚠️ {error}</div>}
+
+        {/* Loading */}
+        {loading && <div style={{ textAlign: "center", padding: "60px 0", color: "#94A3B8" }}>
+          <div style={{ fontSize: "3rem", marginBottom: 16, display: "inline-block",
+            animation: "spin 1s linear infinite" }}>🌀</div>
+          <p>Fetching weather for <strong style={{ color: "#38BDF8" }}>{query}</strong>…</p>
+          <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+        </div>}
+
+        {/* Placeholder */}
+        {!loading && !weather && !error && <div style={{ textAlign: "center", padding: "80px 0 40px", color: "#64748B" }}>
+          <div style={{ fontSize: "4rem", marginBottom: 20, opacity: 0.5 }}>🌍</div>
+          <div style={{ fontSize: "1.1rem", fontWeight: 500, color: "#94A3B8" }}>Search any city to see weather</div>
+          <div style={{ fontSize: "0.85rem", marginTop: 8 }}>Powered by Claude AI ✨</div>
+        </div>}
+
+        {/* Weather Card */}
+        {weather && !loading && <>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 14 }}>
+            <button onClick={() => setIsCelsius(p => !p)}
+              style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)",
+                borderRadius: 10, padding: "7px 16px", fontSize: "0.85rem", fontWeight: 600,
+                color: "#94A3B8", cursor: "pointer" }}>
+              Switch to {isCelsius ? "°F" : "°C"}
+            </button>
+          </div>
+
+          <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)",
+            borderRadius: 28, padding: "40px 32px 36px", backdropFilter: "blur(20px)",
+            boxShadow: "0 8px 48px rgba(0,0,0,0.4)", marginBottom: 20,
+            position: "relative", overflow: "hidden" }}>
+            <style>{`@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}`}</style>
+
+            <div style={{ position: "absolute", top: -60, right: -60, width: 240, height: 240,
+              borderRadius: "50%", background: glow, filter: "blur(60px)", pointerEvents: "none" }} />
+
+            {/* City name */}
+            <div style={{ fontSize: "clamp(2rem,6vw,3rem)", fontWeight: 800, lineHeight: 1.1, marginBottom: 8,
+              background: "linear-gradient(135deg,#ffffff,#7dd3fc)",
+              WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text" }}>
+              {weather.city}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
+              flexWrap: "wrap", gap: 8, marginBottom: 28 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ background: "rgba(56,189,248,0.18)", color: "#38BDF8",
+                  fontSize: "0.72rem", fontWeight: 700, padding: "3px 10px",
+                  borderRadius: 999, textTransform: "uppercase" }}>{weather.country}</span>
+                <span style={{ color: "#94A3B8", fontSize: "0.85rem" }}>· {weather.condition}</span>
+              </div>
+              <span style={{ color: "#94A3B8", fontSize: "0.82rem" }}>
+                🕐 {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            </div>
+
+            {/* Icon + Temp */}
+            <div style={{ display: "flex", alignItems: "center", gap: 24, marginBottom: 12 }}>
+              <div style={{ fontSize: "5rem", lineHeight: 1, animation: "float 4s ease-in-out infinite",
+                filter: "drop-shadow(0 4px 20px rgba(56,189,248,0.35))" }}>{weather.icon}</div>
+              <div>
+                <div>
+                  <span style={{ fontSize: "5.5rem", fontWeight: 300, letterSpacing: "-0.04em", lineHeight: 1 }}>{fmt(weather.temp)}</span>
+                  <span style={{ fontSize: "2rem", color: "#94A3B8", verticalAlign: "top", marginTop: 14, display: "inline-block" }}>{unit}</span>
+                </div>
+                <div style={{ color: "#94A3B8", fontSize: "0.88rem", marginTop: 4 }}>Feels like {fmt(weather.feelsLike)}{unit}</div>
+                <div style={{ fontSize: "1rem", fontWeight: 500, marginTop: 4, color: "#e0f2fe" }}>{weather.description}</div>
+              </div>
+            </div>
+
+            {/* Metrics */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, marginTop: 28 }}>
+              {[
+                { icon: "💧", val: weather.humidity + "%",       label: "Humidity" },
+                { icon: "🌬️", val: weather.windSpeed + " km/h", label: "Wind" },
+                { icon: "👁️", val: weather.visibility + " km",  label: "Visibility" },
+              ].map(m => (
+                <div key={m.label} style={{ background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.1)", borderRadius: 16, padding: "18px 10px", textAlign: "center" }}>
+                  <span style={{ fontSize: "1.5rem", display: "block", marginBottom: 6 }}>{m.icon}</span>
+                  <span style={{ fontSize: "1.2rem", fontWeight: 600, display: "block", marginBottom: 2 }}>{m.val}</span>
+                  <span style={{ fontSize: "0.7rem", color: "#94A3B8", textTransform: "uppercase", letterSpacing: "0.08em" }}>{m.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Extra Cards */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 14 }}>
+            {[
+              { label: "Pressure",         val: weather.pressure + " hPa",                                    sub: "surface pressure" },
+              { label: "Sunrise / Sunset", val: "↑ " + weather.sunrise,                                       sub: "↓ " + weather.sunset },
+              { label: "Min / Max Temp",   val: fmt(weather.tempMin) + "° / " + fmt(weather.tempMax) + "°",   sub: "today's range" },
+              { label: "Precipitation",    val: weather.precipitation + " mm",                                sub: "today's total" },
+            ].map(c => (
+              <div key={c.label} style={{ background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.12)", borderRadius: 20, padding: "22px 18px" }}>
+                <div style={{ fontSize: "0.68rem", textTransform: "uppercase", letterSpacing: "0.1em",
+                  color: "#64748B", fontWeight: 600, marginBottom: 8 }}>{c.label}</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 600 }}>{c.val}</div>
+                <div style={{ fontSize: "0.76rem", color: "#94A3B8", marginTop: 4 }}>{c.sub}</div>
+              </div>
+            ))}
+          </div>
+        </>}
+      </div>
+    </div>
+  );
+}
